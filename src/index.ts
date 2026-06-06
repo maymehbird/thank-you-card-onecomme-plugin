@@ -85,18 +85,12 @@ function asNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function parseSubInfo(commentText: string): { tier: string; month: string } {
-  const tierMatch = commentText.match(/subscribed at (Tier \d+)/i);
-  const monthMatch = commentText.match(/They'?ve subscribed for (\d+\s*\w+)/i);
-  return {
-    tier: tierMatch ? tierMatch[1] : "",
-    month: monthMatch ? monthMatch[1] : "",
-  };
-}
-
 type ServiceLabels = {
   paidLabel: string;
+  paidAmountLabel: string;
   membershipLabel: string;
+  membershipTierLabel: string;
+  membershipMonthLabel: string;
   otherGiftLabel: string;
 };
 
@@ -109,13 +103,26 @@ type ServiceNormalizationInput = {
 type ServiceStrategy = {
   labels: ServiceLabels;
   resolveKind(input: ServiceNormalizationInput): NormalizedCommentKind;
+  parseMembershipInfo(commentText: string): { tier: string; month: string };
 };
 
 const twitchStrategy: ServiceStrategy = {
   labels: {
     paidLabel: "ビッツ",
+    paidAmountLabel: "合計ビッツ",
     membershipLabel: "サブスクライブ",
+    membershipTierLabel: "ティア",
+    membershipMonthLabel: "サブスクライブ月",
     otherGiftLabel: "その他のギフト",
+  },
+  // Twitch のサブスクライブ情報はコメント本文の英語テキストから抽出する
+  parseMembershipInfo(commentText) {
+    const tierMatch = commentText.match(/subscribed at (Tier \d+)/i);
+    const monthMatch = commentText.match(/They'?ve subscribed for (\d+\s*\w+)/i);
+    return {
+      tier: tierMatch ? tierMatch[1] : "",
+      month: monthMatch ? monthMatch[1] : "",
+    };
   },
   resolveKind({ hasGift, price, commentText }) {
     if (hasGift && price !== null) {
@@ -137,8 +144,15 @@ const twitchStrategy: ServiceStrategy = {
 const youtubeStrategy: ServiceStrategy = {
   labels: {
     paidLabel: "スパチャ",
+    paidAmountLabel: "合計金額",
     membershipLabel: "メンバーシップ",
+    membershipTierLabel: "プラン", // TODO: 動作確認後に正確な名称へ修正
+    membershipMonthLabel: "メンバーシップ月",
     otherGiftLabel: "その他のギフト",
+  },
+  // TODO: YouTube のメンバーシップ情報の抽出方法は動作確認後に実装する
+  parseMembershipInfo(_commentText) {
+    return { tier: "", month: "" };
   },
   resolveKind({ hasGift, price, commentText }) {
     if (hasGift && price !== null) {
@@ -160,8 +174,15 @@ const youtubeStrategy: ServiceStrategy = {
 const defaultStrategy: ServiceStrategy = {
   labels: {
     paidLabel: "有料コメント",
+    paidAmountLabel: "合計金額",
     membershipLabel: "メンバー加入",
+    membershipTierLabel: "ティア",
+    membershipMonthLabel: "加入月",
     otherGiftLabel: "その他のギフト",
+  },
+  // 未知サービスはメンバーシップ情報を抽出しない
+  parseMembershipInfo(_commentText) {
+    return { tier: "", month: "" };
   },
   resolveKind({ hasGift, price, commentText }) {
     if (hasGift && price !== null) {
@@ -187,6 +208,9 @@ function getServiceStrategy(service: string): ServiceStrategy {
 }
 
 function normalizeComment(comment: Record<string, unknown>): NormalizedComment {
+  // --- フェーズ1: わんコメのフォーマット準拠 ---
+  // わんコメが渡してくる data.* フィールドをそのまま取り出す。
+  // サービス固有の知識は不要。
   const receivedAt = new Date().toISOString();
   const data = getRecord(comment.data);
   const service = asString(comment.service) || "unknown";
@@ -201,10 +225,18 @@ function normalizeComment(comment: Record<string, unknown>): NormalizedComment {
   const hasGift = data.hasGift === true;
   const price = asNumber(data.price);
   const commentText = asString(data.comment);
-  const { tier, month } = parseSubInfo(commentText);
+
+  // --- フェーズ2: サービス独自処理（ストラテジー） ---
+  // サービスの差分知識を持つストラテジーが、共通フォーマットの意味付けをする。
+  // hasGift / price はわんコメの属性（フェーズ1）であり、
+  // kind はそのサービスで何が起きたかの解釈（フェーズ2）。
   const strategy = getServiceStrategy(service);
   const labels = strategy.labels;
   const kind = strategy.resolveKind({ hasGift, price, commentText });
+  // parseMembershipInfo は kind が確定してから membership のときのみ呼ぶ
+  const { tier, month } = kind === "membership"
+    ? strategy.parseMembershipInfo(commentText)
+    : { tier: "", month: "" };
 
   return {
     eventId,

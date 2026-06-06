@@ -138,14 +138,17 @@
         parent.appendChild(h2);
 
         const paidLabel = live.labels?.paidLabel || 'ビッツ';
+        const paidAmountLabel = live.labels?.paidAmountLabel || `合計${paidLabel}`;
         const membershipLabel = live.labels?.membershipLabel || 'サブスクライブ';
+        const membershipTierLabel = live.labels?.membershipTierLabel || 'ティア';
+        const membershipMonthLabel = live.labels?.membershipMonthLabel || `${membershipLabel}月`;
         const otherGiftLabel = live.labels?.otherGiftLabel || 'その他のギフト';
 
         const bitsTableId = toLiveTableId('bits-table', liveKey);
         const bitsTable = document.createElement('table');
         bitsTable.className = 'display';
         bitsTable.id = bitsTableId;
-        bitsTable.innerHTML = renderTableHeader(bitsTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', `合計${paidLabel}`]);
+        bitsTable.innerHTML = renderTableHeader(bitsTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', paidAmountLabel]);
         renderUserRows(bitsTable.querySelector('tbody'), live.paidUsers, ['totalPrice']);
         parent.appendChild(document.createElement('h4')).textContent = `${paidLabel}したユーザー一覧`;
         parent.appendChild(bitsTable);
@@ -154,7 +157,7 @@
         const subTable = document.createElement('table');
         subTable.className = 'display';
         subTable.id = subTableId;
-        subTable.innerHTML = renderTableHeader(subTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', 'ティア', `${membershipLabel}月`]);
+        subTable.innerHTML = renderTableHeader(subTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', membershipTierLabel, membershipMonthLabel]);
         renderUserRows(subTable.querySelector('tbody'), live.membershipUsers, ['tier', 'month']);
         parent.appendChild(document.createElement('h4')).textContent = `${membershipLabel}したユーザー一覧`;
         parent.appendChild(subTable);
@@ -199,7 +202,10 @@
             liveName: comment?.name || liveKey,
             labels: {
               paidLabel: 'ビッツ',
+              paidAmountLabel: '合計ビッツ',
               membershipLabel: 'サブスクライブ',
+              membershipTierLabel: 'ティア',
+              membershipMonthLabel: 'サブスクライブ月',
               otherGiftLabel: 'その他のギフト',
             },
             paidUsers: {},
@@ -209,16 +215,6 @@
           };
         }
         return liveGroups[liveKey];
-      }
-
-      function parseSubInfo(commentText) {
-        const text = commentText || '';
-        const tierMatch = text.match(/subscribed at (Tier \d+)/i);
-        const monthMatch = text.match(/They'?ve subscribed for (\d+\s*\w+)/i);
-        return {
-          tier: tierMatch ? tierMatch[1] : '',
-          month: monthMatch ? monthMatch[1] : '',
-        };
       }
 
       async function fetchUserById(id) {
@@ -257,7 +253,10 @@
         if (isNormalized && comment.labels) {
           live.labels = {
             paidLabel: comment.labels.paidLabel || live.labels.paidLabel,
+            paidAmountLabel: comment.labels.paidAmountLabel || live.labels.paidAmountLabel,
             membershipLabel: comment.labels.membershipLabel || live.labels.membershipLabel,
+            membershipTierLabel: comment.labels.membershipTierLabel || live.labels.membershipTierLabel,
+            membershipMonthLabel: comment.labels.membershipMonthLabel || live.labels.membershipMonthLabel,
             otherGiftLabel: comment.labels.otherGiftLabel || live.labels.otherGiftLabel,
           };
         }
@@ -303,8 +302,8 @@
 
         if (kind === 'membership' || kind === 'subscription' || (kind === '' && /subscribed at/i.test(commentText))) {
           if (!userId) return;
-          const tier = isNormalized ? (comment.tier || '') : parseSubInfo(commentText).tier;
-          const month = isNormalized ? (comment.month || '') : parseSubInfo(commentText).month;
+          const tier = comment.tier || '';
+          const month = comment.month || '';
           live.membershipUsers[userId] = { name, screenName, nickname, tier, month };
           return;
         }
