@@ -38,20 +38,6 @@ async function build() {
 
   await cp(path.join(projectRoot, "static"), outDir, { recursive: true });
 
-  // OneComme がプラグインを認識するために package.json をコピー（main を plugin.js に修正）
-  const deployPackageJson = {
-    name: packageJson.name,
-    version: packageJson.version,
-    description: packageJson.description,
-    main: "plugin.js",
-    author: packageJson.author,
-    license: packageJson.license,
-  };
-  await Bun.write(
-    path.join(outDir, "package.json"),
-    JSON.stringify(deployPackageJson, null, 2)
-  );
-
   console.info(`Built plugin to ${outDir}`);
 }
 

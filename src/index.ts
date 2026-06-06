@@ -262,7 +262,7 @@ function normalizeComment(comment: Record<string, unknown>): NormalizedComment {
 const plugin: OneCommePlugin = {
   name: "サンクスカードわんコメプラグイン",
   uid: "com.onecomme.thank-you-card",
-  version: "0.0.1",
+  version: "0.1.0",
   author: "maymehbird",
   url: "http://localhost:11180/plugins/com.onecomme.thank-you-card/index.html",
   permissions: ["comments"],
