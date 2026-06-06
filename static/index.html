@@ -137,22 +137,26 @@
         h2.textContent = `${live.liveName || ''} (${liveKey})`;
         parent.appendChild(h2);
 
+        const paidLabel = live.labels?.paidLabel || 'ビッツ';
+        const membershipLabel = live.labels?.membershipLabel || 'サブスクライブ';
+        const otherGiftLabel = live.labels?.otherGiftLabel || 'その他のギフト';
+
         const bitsTableId = toLiveTableId('bits-table', liveKey);
         const bitsTable = document.createElement('table');
         bitsTable.className = 'display';
         bitsTable.id = bitsTableId;
-        bitsTable.innerHTML = renderTableHeader(bitsTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', '合計ビッツ']);
-        renderUserRows(bitsTable.querySelector('tbody'), live.bitsUsers, ['totalPrice']);
-        parent.appendChild(document.createElement('h4')).textContent = 'ビッツしたユーザー一覧';
+        bitsTable.innerHTML = renderTableHeader(bitsTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', `合計${paidLabel}`]);
+        renderUserRows(bitsTable.querySelector('tbody'), live.paidUsers, ['totalPrice']);
+        parent.appendChild(document.createElement('h4')).textContent = `${paidLabel}したユーザー一覧`;
         parent.appendChild(bitsTable);
 
         const subTableId = toLiveTableId('sub-table', liveKey);
         const subTable = document.createElement('table');
         subTable.className = 'display';
         subTable.id = subTableId;
-        subTable.innerHTML = renderTableHeader(subTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', 'ティア', 'サブスクライブ月']);
-        renderUserRows(subTable.querySelector('tbody'), live.subUsers, ['tier', 'month']);
-        parent.appendChild(document.createElement('h4')).textContent = 'サブスクライブしたユーザー一覧';
+        subTable.innerHTML = renderTableHeader(subTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', 'ティア', `${membershipLabel}月`]);
+        renderUserRows(subTable.querySelector('tbody'), live.membershipUsers, ['tier', 'month']);
+        parent.appendChild(document.createElement('h4')).textContent = `${membershipLabel}したユーザー一覧`;
         parent.appendChild(subTable);
 
         const otherGiftTableId = toLiveTableId('other-gift-table', liveKey);
@@ -160,8 +164,8 @@
         otherGiftTable.className = 'display';
         otherGiftTable.id = otherGiftTableId;
         otherGiftTable.innerHTML = renderTableHeader(otherGiftTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', 'コメント']);
-        renderUserRows(otherGiftTable.querySelector('tbody'), live.otherGiftUsers, ['comment']);
-        parent.appendChild(document.createElement('h4')).textContent = 'その他のギフト';
+        renderUserRows(otherGiftTable.querySelector('tbody'), live.giftUsers, ['comment']);
+        parent.appendChild(document.createElement('h4')).textContent = otherGiftLabel;
         parent.appendChild(otherGiftTable);
 
         const commentTableId = toLiveTableId('comment-table', liveKey);
@@ -193,9 +197,14 @@
         if (!liveGroups[liveKey]) {
           liveGroups[liveKey] = {
             liveName: comment?.name || liveKey,
-            bitsUsers: {},
-            subUsers: {},
-            otherGiftUsers: {},
+            labels: {
+              paidLabel: 'ビッツ',
+              membershipLabel: 'サブスクライブ',
+              otherGiftLabel: 'その他のギフト',
+            },
+            paidUsers: {},
+            membershipUsers: {},
+            giftUsers: {},
             commentUsers: {},
           };
         }
@@ -239,48 +248,78 @@
       }
 
       async function aggregateComment(comment) {
-        const live = ensureLiveGroup(comment);
-        const userId = comment?.data?.userId || '';
-        const name = comment?.data?.name || '';
-        const screenName = comment?.data?.screenName || '';
-        const nickname = await resolveNickname(userId, name);
-        if (!userId) return;
+        const isNormalized = typeof comment?.kind === 'string';
+        const live = isNormalized ? ensureLiveGroup({
+          data: { liveId: comment.liveKey },
+          name: comment.liveName,
+        }) : ensureLiveGroup(comment);
 
-        const hasGift = comment?.data?.hasGift === true;
-        const price = comment?.data?.price;
-        const commentText = comment?.data?.comment || '';
+        if (isNormalized && comment.labels) {
+          live.labels = {
+            paidLabel: comment.labels.paidLabel || live.labels.paidLabel,
+            membershipLabel: comment.labels.membershipLabel || live.labels.membershipLabel,
+            otherGiftLabel: comment.labels.otherGiftLabel || live.labels.otherGiftLabel,
+          };
+        }
 
-        if (hasGift) {
-          if (typeof price === 'number' && Number.isFinite(price)) {
-            if (!live.bitsUsers[userId]) {
-              live.bitsUsers[userId] = { name, screenName, nickname, totalPrice: 0 };
-            }
-            live.bitsUsers[userId].totalPrice += price;
-            if (name) live.bitsUsers[userId].name = name;
-            if (screenName) live.bitsUsers[userId].screenName = screenName;
-            if (nickname) live.bitsUsers[userId].nickname = nickname;
-          } else if (/subscribed at/i.test(commentText)) {
-            const { tier, month } = parseSubInfo(commentText);
-            live.subUsers[userId] = { name, screenName, nickname, tier, month };
+        const userId = isNormalized ? (comment.userId || '') : (comment?.data?.userId || '');
+        const name = isNormalized ? (comment.name || '') : (comment?.data?.name || '');
+        const screenName = isNormalized ? (comment.screenName || '') : (comment?.data?.screenName || '');
+        const fallbackNickname = isNormalized ? (comment.nickname || name) : name;
+        const nickname = await resolveNickname(userId, fallbackNickname);
+
+        const hasGift = isNormalized ? comment.hasGift === true : comment?.data?.hasGift === true;
+        const price = isNormalized
+          ? (typeof comment.price === 'number' ? comment.price : null)
+          : (typeof comment?.data?.price === 'number' ? comment.data.price : null);
+        const commentText = isNormalized ? (comment.commentText || '') : (comment?.data?.comment || '');
+        const kind = isNormalized ? comment.kind : '';
+
+        if (userId) {
+          if (!live.commentUsers[userId]) {
+            live.commentUsers[userId] = { name, screenName, nickname };
           } else {
-            if (!live.otherGiftUsers[userId]) {
-              live.otherGiftUsers[userId] = { name, screenName, nickname, comment: commentText };
-            } else {
-              live.otherGiftUsers[userId].comment += '\n' + commentText;
-            }
-            if (name) live.otherGiftUsers[userId].name = name;
-            if (screenName) live.otherGiftUsers[userId].screenName = screenName;
-            if (nickname) live.otherGiftUsers[userId].nickname = nickname;
+            if (name) live.commentUsers[userId].name = name;
+            if (screenName) live.commentUsers[userId].screenName = screenName;
+            if (nickname) live.commentUsers[userId].nickname = nickname;
           }
         }
 
-        if (!live.commentUsers[userId]) {
-          live.commentUsers[userId] = { name, screenName, nickname };
-        } else {
-          if (name) live.commentUsers[userId].name = name;
-          if (screenName) live.commentUsers[userId].screenName = screenName;
-          if (nickname) live.commentUsers[userId].nickname = nickname;
+        if (!hasGift && kind !== 'other') {
+          return;
         }
+
+        if (kind === 'paid' || kind === 'bits' || (kind === '' && price !== null)) {
+          if (!userId) return;
+          if (!live.paidUsers[userId]) {
+            live.paidUsers[userId] = { name, screenName, nickname, totalPrice: 0 };
+          }
+          live.paidUsers[userId].totalPrice += price || 0;
+          if (name) live.paidUsers[userId].name = name;
+          if (screenName) live.paidUsers[userId].screenName = screenName;
+          if (nickname) live.paidUsers[userId].nickname = nickname;
+          return;
+        }
+
+        if (kind === 'membership' || kind === 'subscription' || (kind === '' && /subscribed at/i.test(commentText))) {
+          if (!userId) return;
+          const tier = isNormalized ? (comment.tier || '') : parseSubInfo(commentText).tier;
+          const month = isNormalized ? (comment.month || '') : parseSubInfo(commentText).month;
+          live.membershipUsers[userId] = { name, screenName, nickname, tier, month };
+          return;
+        }
+
+        const otherUserKey = userId || `${Date.now()}-${Math.random()}`;
+        const serviceLabel = isNormalized ? (comment.service || 'unknown') : (comment?.service || 'unknown');
+        const otherComment = commentText || `[${serviceLabel}] その他イベント`;
+        if (!live.giftUsers[otherUserKey]) {
+          live.giftUsers[otherUserKey] = { name, screenName, nickname, comment: otherComment };
+        } else {
+          live.giftUsers[otherUserKey].comment += '\n' + otherComment;
+        }
+        if (name) live.giftUsers[otherUserKey].name = name;
+        if (screenName) live.giftUsers[otherUserKey].screenName = screenName;
+        if (nickname) live.giftUsers[otherUserKey].nickname = nickname;
       }
 
       function renderAggregates() {
@@ -320,12 +359,19 @@
           if (!firstLoadDone) showLoading(true, 55);
 
           const json = await res.json();
-          const comments = json.response;
+          const response = json.response;
+          const rawComments = Array.isArray(response)
+            ? response
+            : (Array.isArray(response?.rawComments) ? response.rawComments : []);
+          const normalizedComments = Array.isArray(response?.normalizedComments)
+            ? response.normalizedComments
+            : [];
+          const comments = normalizedComments.length > 0 ? normalizedComments : rawComments;
           if (!Array.isArray(comments)) return;
 
           let hasNewComment = false;
           for (const comment of comments) {
-            const key = getCommentKey(comment);
+            const key = comment?.eventId || getCommentKey(comment);
             if (processedCommentKeys.has(key)) continue;
             processedCommentKeys.add(key);
             hasNewComment = true;
@@ -333,7 +379,7 @@
           }
 
           const textarea = document.getElementById('debug-comments');
-          textarea.value = comments.map((c) => JSON.stringify(c, null, 2)).join('\n---\n');
+          textarea.value = rawComments.map((c) => JSON.stringify(c, null, 2)).join('\n---\n');
           textarea.scrollTop = textarea.scrollHeight;
 
           if (hasNewComment || !firstLoadDone) {
