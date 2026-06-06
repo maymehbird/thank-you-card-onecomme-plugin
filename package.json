@@ -1,6 +1,6 @@
 {
   "name": "thank-you-card-onecomme-plugin",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Thank You Card plugin for OneComme built with TypeScript and Bun",
   "main": "dist/thank-you-card-onecomme-plugin/plugin.js",
   "scripts": {
