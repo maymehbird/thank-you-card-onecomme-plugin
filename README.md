@@ -54,11 +54,28 @@ Windows では VS Code のタスクから、わんコメのプラグインフォ
 
 このタスクは `bun run build` を実行した後、`dist/thank-you-card-onecomme-plugin/` を `%APPDATA%\\onecomme\\plugins\\thank-you-card-onecomme-plugin` にコピーします。
 
-## わんコメへの配置
+## インストール方法
+
+### リリースから取得
+
+1. [Releases](../../releases) ページから最新版の `thank-you-card-onecomme-plugin.zip` をダウンロードします。
+2. zipファイルを解凍します。
+3. 解凍したフォルダをわんコメのプラグインフォルダ（`%APPDATA%\onecomme\plugins\`）に配置します。
+4. わんコメでプラグインを有効化します。
+
+### ローカルビルド
 
 1. `bun run build` を実行します。
 2. `dist/thank-you-card-onecomme-plugin/` をわんコメのプラグインフォルダへ配置します。
 3. わんコメでプラグインを有効化します。
+
+## 使用方法
+
+1. わんコメを起動します。
+2. プラグイン設定から [サンクスカードわんコメプラグイン](http://localhost:11180/plugins/com.onecomme.thank-you-card/index.html) を開きます。
+3. プラグインを開いた時点のコメントが集計されます。
+4. **追加のコメントも集計に含めたい場合は、ブラウザをリロードしてください。**
+5. **⚠️ 注意**: わんコメを終了するとコメント集計ができなくなります。配信終了前に必ずプラグインでコメント集計を完了させてください。
 
 ## メモ
 
