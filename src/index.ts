@@ -36,7 +36,7 @@ type OneCommePlugin = {
   request(req: PluginRequest): Promise<PluginResponse>;
 };
 
-// デバッグ用: 受信コメント履歴（最新100件）
+// デバッグ/集計用: 受信コメント履歴
 const debugComments: Array<Record<string, unknown>> = [];
 
 const plugin: OneCommePlugin = {
@@ -76,10 +76,6 @@ const plugin: OneCommePlugin = {
           receivedAt: new Date().toISOString(),
           ...comment,
         });
-        // 最新100件のみ保持
-        if (debugComments.length > 100) {
-          debugComments.shift();
-        }
       });
     } catch (error) {
       console.error("コメントの処理中にエラーが発生しました:", error);

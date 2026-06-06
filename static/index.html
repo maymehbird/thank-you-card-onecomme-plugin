@@ -4,10 +4,64 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>サンクスカードわんコメプラグイン</title>
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css" />
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <style>
+      #loading-message {
+        display: none;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        font-weight: bold;
+        margin: 8px 0;
+        height: 32px;
+        text-align: center;
+      }
+
+      #progress-bar {
+        display: none;
+        width: 100%;
+        height: 8px;
+        background: #eee;
+        position: relative;
+        margin-bottom: 8px;
+      }
+
+      #progress-bar-inner {
+        width: 0;
+        height: 100%;
+        background: #2196f3;
+        transition: width 0.3s;
+      }
+
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+
+      body {
+        padding: 8px;
+      }
+    </style>
   </head>
   <body>
     <h1>サンクスカードわんコメプラグイン</h1>
     <div id="plugin-root"></div>
+
+    <hr />
+    <h2>集計結果</h2>
+    <div id="summary" style="margin: 8px 0; font-weight: bold;"></div>
+    <div id="loading-message">
+      <span>読み込み中...</span>
+      <span style="display:inline-block;width:0.5em;height:0.5em;">
+        <span style="display:inline-block;width:100%;height:100%;border:3px solid #2196f3;border-top:3px solid #eee;border-radius:50%;animation:spin 1s linear infinite;"></span>
+      </span>
+    </div>
+    <div id="progress-bar">
+      <div id="progress-bar-inner"></div>
+    </div>
+    <div id="lists"></div>
     
     <hr />
     <h2>デバッグ: 受信コメント</h2>
@@ -16,31 +70,297 @@
     
     <script>
       const uid = 'com.onecomme.thank-you-card';
-      let lastCount = 0;
+      const nicknameCache = {};
+      const processedCommentKeys = new Set();
+      const liveGroups = {};
+      let firstLoadDone = false;
+
+      function escapeHtml(value) {
+        return String(value)
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
+      function copyColumnToClipboard(tableId, colIndex, event) {
+        if (event) event.stopPropagation();
+        const table = document.getElementById(tableId);
+        if (!table) return;
+        const rows = Array.from(table.querySelectorAll('tbody tr'));
+        const values = rows.map((row) => row.children[colIndex]?.textContent || '');
+        navigator.clipboard.writeText(values.join('\n'));
+        alert('クリップボードにコピーしました');
+      }
+
+      function getCopyIcon(tableId, colIndex) {
+        return `<button onclick="copyColumnToClipboard('${tableId}',${colIndex},event)" style="background:none;border:none;padding:0;cursor:pointer;vertical-align:middle;">` +
+          `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M10 1.5A1.5 1.5 0 0 1 11.5 3v1h-1V3a.5.5 0 0 0-.5-.5H4A.5.5 0 0 0 3.5 3v10a.5.5 0 0 0 .5.5h6a.5.5 0 0 0 .5-.5v-1h1v1A1.5 1.5 0 0 1 10 14.5H4A1.5 1.5 0 0 1 2.5 13V3A1.5 1.5 0 0 1 4 1.5h6z"/><path d="M13.5 5a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5h7zm-7-1A1.5 1.5 0 0 0 5 5.5v7A1.5 1.5 0 0 0 6.5 14h7A1.5 1.5 0 0 0 15 12.5v-7A1.5 1.5 0 0 0 13.5 4h-7z"/></svg>` +
+          `</button>`;
+      }
+
+      function renderTableHeader(tableId, columns) {
+        return `<thead><tr>${columns.map((col, i) => `<th>${col} ${getCopyIcon(tableId, i)}</th>`).join('')}</tr></thead><tbody></tbody>`;
+      }
+
+      function toLiveTableId(prefix, liveKey) {
+        const safe = String(liveKey).replace(/[^a-zA-Z0-9_-]/g, '_');
+        return `${prefix}-${safe}`;
+      }
+
+      function renderUserRows(tbody, users, extraColumns = []) {
+        let no = 1;
+        Object.values(users).forEach((info) => {
+          let row = `<td>${no++}</td><td>${escapeHtml(info.nickname || '')}</td><td>${escapeHtml(info.name || '')}</td><td>${escapeHtml(info.screenName || '')}</td>`;
+          extraColumns.forEach((col) => {
+            const v = info[col] == null ? '' : String(info[col]).replaceAll('\n', '<br>');
+            row += `<td>${escapeHtml(v).replaceAll('&lt;br&gt;', '<br>')}</td>`;
+          });
+          const tr = document.createElement('tr');
+          tr.innerHTML = row;
+          tbody.appendChild(tr);
+        });
+      }
+
+      function initDataTableById(tableId) {
+        const selector = `#${tableId}`;
+        if (!window.$ || !$.fn || !$.fn.DataTable) return;
+        if ($.fn.DataTable.isDataTable(selector)) {
+          $(selector).DataTable().destroy();
+        }
+        $(selector).DataTable();
+      }
+
+      function renderLiveTables(liveKey, live, parent) {
+        const h2 = document.createElement('h3');
+        h2.textContent = `${live.liveName || ''} (${liveKey})`;
+        parent.appendChild(h2);
+
+        const bitsTableId = toLiveTableId('bits-table', liveKey);
+        const bitsTable = document.createElement('table');
+        bitsTable.className = 'display';
+        bitsTable.id = bitsTableId;
+        bitsTable.innerHTML = renderTableHeader(bitsTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', '合計ビッツ']);
+        renderUserRows(bitsTable.querySelector('tbody'), live.bitsUsers, ['totalPrice']);
+        parent.appendChild(document.createElement('h4')).textContent = 'ビッツしたユーザー一覧';
+        parent.appendChild(bitsTable);
+
+        const subTableId = toLiveTableId('sub-table', liveKey);
+        const subTable = document.createElement('table');
+        subTable.className = 'display';
+        subTable.id = subTableId;
+        subTable.innerHTML = renderTableHeader(subTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', 'ティア', 'サブスクライブ月']);
+        renderUserRows(subTable.querySelector('tbody'), live.subUsers, ['tier', 'month']);
+        parent.appendChild(document.createElement('h4')).textContent = 'サブスクライブしたユーザー一覧';
+        parent.appendChild(subTable);
+
+        const otherGiftTableId = toLiveTableId('other-gift-table', liveKey);
+        const otherGiftTable = document.createElement('table');
+        otherGiftTable.className = 'display';
+        otherGiftTable.id = otherGiftTableId;
+        otherGiftTable.innerHTML = renderTableHeader(otherGiftTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID', 'コメント']);
+        renderUserRows(otherGiftTable.querySelector('tbody'), live.otherGiftUsers, ['comment']);
+        parent.appendChild(document.createElement('h4')).textContent = 'その他のギフト';
+        parent.appendChild(otherGiftTable);
+
+        const commentTableId = toLiveTableId('comment-table', liveKey);
+        const commentTable = document.createElement('table');
+        commentTable.className = 'display';
+        commentTable.id = commentTableId;
+        commentTable.innerHTML = renderTableHeader(commentTableId, ['No.', 'ニックネーム', 'ユーザー名', 'ユーザーID']);
+        renderUserRows(commentTable.querySelector('tbody'), live.commentUsers);
+        parent.appendChild(document.createElement('h4')).textContent = 'コメントしたユーザー一覧';
+        parent.appendChild(commentTable);
+
+        setTimeout(() => {
+          initDataTableById(bitsTableId);
+          initDataTableById(subTableId);
+          initDataTableById(otherGiftTableId);
+          initDataTableById(commentTableId);
+        }, 0);
+      }
+
+      function getLiveKey(comment) {
+        const liveId = comment?.data?.liveId;
+        if (liveId) return String(liveId);
+        const liveName = comment?.name || 'unknown-live';
+        return `name:${liveName}`;
+      }
+
+      function ensureLiveGroup(comment) {
+        const liveKey = getLiveKey(comment);
+        if (!liveGroups[liveKey]) {
+          liveGroups[liveKey] = {
+            liveName: comment?.name || liveKey,
+            bitsUsers: {},
+            subUsers: {},
+            otherGiftUsers: {},
+            commentUsers: {},
+          };
+        }
+        return liveGroups[liveKey];
+      }
+
+      function parseSubInfo(commentText) {
+        const text = commentText || '';
+        const tierMatch = text.match(/subscribed at (Tier \d+)/i);
+        const monthMatch = text.match(/They'?ve subscribed for (\d+\s*\w+)/i);
+        return {
+          tier: tierMatch ? tierMatch[1] : '',
+          month: monthMatch ? monthMatch[1] : '',
+        };
+      }
+
+      async function fetchUserById(id) {
+        if (!id) return null;
+        try {
+          const response = await fetch(`http://localhost:11180/api/users/${encodeURIComponent(id)}`);
+          if (!response.ok) return null;
+          return await response.json();
+        } catch (_) {
+          return null;
+        }
+      }
+
+      async function resolveNickname(userId, fallbackName) {
+        if (!userId) return fallbackName || '';
+        if (nicknameCache[userId]) return nicknameCache[userId];
+        const userData = await fetchUserById(userId);
+        const nickname = userData?.nickname || fallbackName || '';
+        nicknameCache[userId] = nickname;
+        return nickname;
+      }
+
+      function getCommentKey(comment) {
+        const dataId = comment?.data?.id;
+        if (dataId) return String(dataId);
+        return `${comment?.receivedAt || ''}:${comment?.data?.timestamp || ''}:${comment?.data?.userId || ''}`;
+      }
+
+      async function aggregateComment(comment) {
+        const live = ensureLiveGroup(comment);
+        const userId = comment?.data?.userId || '';
+        const name = comment?.data?.name || '';
+        const screenName = comment?.data?.screenName || '';
+        const nickname = await resolveNickname(userId, name);
+        if (!userId) return;
+
+        const hasGift = comment?.data?.hasGift === true;
+        const price = comment?.data?.price;
+        const commentText = comment?.data?.comment || '';
+
+        if (hasGift) {
+          if (typeof price === 'number' && Number.isFinite(price)) {
+            if (!live.bitsUsers[userId]) {
+              live.bitsUsers[userId] = { name, screenName, nickname, totalPrice: 0 };
+            }
+            live.bitsUsers[userId].totalPrice += price;
+            if (name) live.bitsUsers[userId].name = name;
+            if (screenName) live.bitsUsers[userId].screenName = screenName;
+            if (nickname) live.bitsUsers[userId].nickname = nickname;
+          } else if (/subscribed at/i.test(commentText)) {
+            const { tier, month } = parseSubInfo(commentText);
+            live.subUsers[userId] = { name, screenName, nickname, tier, month };
+          } else {
+            if (!live.otherGiftUsers[userId]) {
+              live.otherGiftUsers[userId] = { name, screenName, nickname, comment: commentText };
+            } else {
+              live.otherGiftUsers[userId].comment += '\n' + commentText;
+            }
+            if (name) live.otherGiftUsers[userId].name = name;
+            if (screenName) live.otherGiftUsers[userId].screenName = screenName;
+            if (nickname) live.otherGiftUsers[userId].nickname = nickname;
+          }
+        }
+
+        if (!live.commentUsers[userId]) {
+          live.commentUsers[userId] = { name, screenName, nickname };
+        } else {
+          if (name) live.commentUsers[userId].name = name;
+          if (screenName) live.commentUsers[userId].screenName = screenName;
+          if (nickname) live.commentUsers[userId].nickname = nickname;
+        }
+      }
+
+      function renderAggregates() {
+        const listsDiv = document.getElementById('lists');
+        const summaryDiv = document.getElementById('summary');
+        const liveEntries = Object.entries(liveGroups);
+        const totalComments = Object.values(liveGroups).reduce((sum, live) => sum + Object.keys(live.commentUsers).length, 0);
+        summaryDiv.textContent = `ライブ数: ${liveEntries.length} / ユニークコメントユーザー総数: ${totalComments}`;
+
+        listsDiv.innerHTML = '';
+        if (liveEntries.length === 0) {
+          listsDiv.innerHTML = '<p>まだコメントがありません。</p>';
+          return;
+        }
+
+        liveEntries.forEach(([liveKey, live]) => {
+          renderLiveTables(liveKey, live, listsDiv);
+        });
+      }
+
+      function showLoading(show, progress) {
+        const loading = document.getElementById('loading-message');
+        const progressBar = document.getElementById('progress-bar');
+        const progressInner = document.getElementById('progress-bar-inner');
+        loading.style.display = show ? 'flex' : 'none';
+        progressBar.style.display = show ? 'block' : 'none';
+        if (typeof progress === 'number') {
+          progressInner.style.width = `${progress}%`;
+        }
+      }
 
       async function fetchComments() {
         try {
+          if (!firstLoadDone) showLoading(true, 20);
           const res = await fetch(`http://localhost:11180/api/plugins/${uid}`);
           if (!res.ok) return;
+          if (!firstLoadDone) showLoading(true, 55);
+
           const json = await res.json();
           const comments = json.response;
-          if (!Array.isArray(comments) || comments.length === lastCount) return;
-          lastCount = comments.length;
+          if (!Array.isArray(comments)) return;
+
+          let hasNewComment = false;
+          for (const comment of comments) {
+            const key = getCommentKey(comment);
+            if (processedCommentKeys.has(key)) continue;
+            processedCommentKeys.add(key);
+            hasNewComment = true;
+            await aggregateComment(comment);
+          }
+
           const textarea = document.getElementById('debug-comments');
-          textarea.value = comments.map(c => JSON.stringify(c, null, 2)).join('\n---\n');
+          textarea.value = comments.map((c) => JSON.stringify(c, null, 2)).join('\n---\n');
           textarea.scrollTop = textarea.scrollHeight;
-        } catch (e) {
+
+          if (hasNewComment || !firstLoadDone) {
+            if (!firstLoadDone) showLoading(true, 85);
+            renderAggregates();
+          }
+
+          if (!firstLoadDone) {
+            showLoading(true, 100);
+            setTimeout(() => showLoading(false), 250);
+            firstLoadDone = true;
+          }
+        } catch (_) {
           // サーバー未起動時は無視
         }
       }
 
       document.getElementById('clear-btn').addEventListener('click', () => {
         document.getElementById('debug-comments').value = '';
-        lastCount = 0;
+        Object.keys(liveGroups).forEach((k) => delete liveGroups[k]);
+        Object.keys(nicknameCache).forEach((k) => delete nicknameCache[k]);
+        processedCommentKeys.clear();
+        renderAggregates();
       });
 
+      renderAggregates();
       fetchComments();
-      setInterval(fetchComments, 1000);
     </script>
   </body>
 </html>
