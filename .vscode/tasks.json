@@ -1,0 +1,32 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build plugin",
+      "type": "shell",
+      "command": "bun run build",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "deploy to onecomme plugins",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "$source = Join-Path '${workspaceFolder}' 'dist\\thank-you-card-onecomme-plugin'; $targetRoot = Join-Path $env:APPDATA 'onecomme\\plugins'; $target = Join-Path $targetRoot 'thank-you-card-onecomme-plugin'; if (!(Test-Path $source)) { throw \"Build output not found: $source\" }; New-Item -ItemType Directory -Force -Path $targetRoot | Out-Null; if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }; Copy-Item -LiteralPath $source -Destination $target -Recurse -Force"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "build plugin",
+      "problemMatcher": []
+    }
+  ]
+}

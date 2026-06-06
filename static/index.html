@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>サンクスカードわんコメプラグイン</title>
+  </head>
+  <body>
+    <h1>サンクスカードわんコメプラグイン</h1>
+    <div id="plugin-root"></div>
+    
+    <hr />
+    <h2>デバッグ: 受信コメント</h2>
+    <button id="clear-btn" style="margin-bottom: 4px;">クリア</button>
+    <textarea id="debug-comments" readonly style="width: 100%; height: 300px; font-family: monospace;"></textarea>
+    
+    <script>
+      const uid = 'com.onecomme.thank-you-card';
+      let lastCount = 0;
+
+      async function fetchComments() {
+        try {
+          const res = await fetch(`http://localhost:11180/api/plugins/${uid}`);
+          if (!res.ok) return;
+          const json = await res.json();
+          const comments = json.response;
+          if (!Array.isArray(comments) || comments.length === lastCount) return;
+          lastCount = comments.length;
+          const textarea = document.getElementById('debug-comments');
+          textarea.value = comments.map(c => JSON.stringify(c, null, 2)).join('\n---\n');
+          textarea.scrollTop = textarea.scrollHeight;
+        } catch (e) {
+          // サーバー未起動時は無視
+        }
+      }
+
+      document.getElementById('clear-btn').addEventListener('click', () => {
+        document.getElementById('debug-comments').value = '';
+        lastCount = 0;
+      });
+
+      fetchComments();
+      setInterval(fetchComments, 1000);
+    </script>
+  </body>
+</html>

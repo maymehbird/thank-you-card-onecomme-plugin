@@ -1,0 +1,24 @@
+{
+  "name": "thank-you-card-onecomme-plugin",
+  "version": "0.0.1",
+  "description": "Thank You Card plugin for OneComme built with TypeScript and Bun",
+  "main": "dist/thank-you-card-onecomme-plugin/plugin.js",
+  "scripts": {
+    "dev": "bun run scripts/build.ts --watch",
+    "build": "bun run scripts/build.ts"
+  },
+  "keywords": [
+    "onecomme",
+    "plugin",
+    "typescript",
+    "bun",
+    "thank-you-card"
+  ],
+  "packageManager": "bun@1.3.11",
+  "author": "maymehbird",
+  "type": "commonjs",
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}
